@@ -272,6 +272,96 @@ final class Client
     }
 
     /**
+     * Zakłada klucz API v2 na koncie CRM zalogowanego użytkownika i zwraca go w jawnej postaci.
+     * Dzięki temu integracja aktywuje się bez proszenia administratora o ręczne wklejenie
+     * klucza z panelu CRM.
+     *
+     * Zwraca `apiKey` (nagłówek `X-Api-Key`), `keyId`, `name`, `tenantDomain` (`X-Tenant-Domain`)
+     * i `tenantId` (`X-Tenant-Id`) — komplet potrzebny do wołania API v2. Klucz jest jawny
+     * TYLKO w tej odpowiedzi, więc zapisz go u siebie od razu.
+     *
+     * Wymaga scope `tillio_client`. Uprawnienia egzekwuje CRM: użytkownik bez uprawnień
+     * administratora dostaje `IdentityProviderException` z kodem 403, zajęta nazwa — 409.
+     *
+     * @return array{apiKey: string, keyId: int, name: string, tenantDomain: string, tenantId: ?string}
+     * @throws IdentityProviderException odmowa CRM (403), zajęta nazwa (409), błędne wejście (400)
+     */
+    public function createApiKey(string $name, ?string $description = null): array
+    {
+        // Ensures token is fresh (or throws).
+        $this->accessToken();
+
+        $payload = ['name' => $name];
+        if ($description !== null) {
+            $payload['description'] = $description;
+        }
+
+        $request = $this->provider->getAuthenticatedRequest(
+            'POST',
+            $this->provider->getApiKeysUrl(),
+            $this->buildAccessToken(),
+            [
+                'headers' => ['Content-Type' => 'application/json'],
+                'body'    => json_encode($payload, JSON_THROW_ON_ERROR),
+            ]
+        );
+
+        $response = $this->provider->getParsedResponse($request);
+
+        if (!is_array($response) || !isset($response['apiKey'], $response['keyId'])) {
+            throw new TillioOAuthException('Unexpected response from api-keys endpoint.');
+        }
+
+        return $response;
+    }
+
+    /**
+     * Kasuje klucz API v2 w CRM (np. przy usuwaniu instancji integracji). Klucz przestaje
+     * działać natychmiast. Nieistniejący klucz → `IdentityProviderException` z kodem 404.
+     *
+     * @throws IdentityProviderException
+     */
+    public function deleteApiKey(int $keyId): void
+    {
+        $this->accessToken();
+
+        $request = $this->provider->getAuthenticatedRequest(
+            'DELETE',
+            $this->provider->getApiKeysUrl($keyId),
+            $this->buildAccessToken()
+        );
+
+        $this->provider->getParsedResponse($request);
+    }
+
+    /**
+     * Lista kluczy API v2 tenanta (Ustawienia → Publiczne API w CRM), bez samych kluczy —
+     * jawną wartość CRM oddaje wyłącznie przy tworzeniu. Przydatna do sprawdzenia, czy
+     * nazwa jest wolna, zanim zawołasz {@see createApiKey()}.
+     *
+     * @return list<array{id: int, name: string, description: string, active: bool, createdAt: ?int, updatedAt: ?int}>
+     * @throws IdentityProviderException
+     */
+    public function listApiKeys(): array
+    {
+        $this->accessToken();
+
+        $request = $this->provider->getAuthenticatedRequest(
+            'GET',
+            $this->provider->getApiKeysUrl(),
+            $this->buildAccessToken()
+        );
+
+        $response = $this->provider->getParsedResponse($request);
+
+        if (!is_array($response) || !isset($response['keys']) || !is_array($response['keys'])) {
+            throw new TillioOAuthException('Unexpected response from api-keys endpoint.');
+        }
+
+        return array_values($response['keys']);
+    }
+
+    /**
      * Kończy sesję OAuth po stronie serwera (`/api/v1/auth/logout`) i czyści sesję lokalną.
      *
      * Serwer rewokuje access token, WSZYSTKIE refresh tokeny pary (user, client)

@@ -28,6 +28,7 @@ Flow: OAuth 2.0 Authorization Code z PKCE (S256), na bazie
   - [Klasa `Client`](#klasa-client)
   - [Klasa `TillioResourceOwner`](#klasa-tillioresourceowner)
   - [Wyjątki](#wyjatki)
+- [Aktywacja integracji bez wklejania klucza](#aktywacja-integracji-bez-wklejania-klucza)
 - [Bezpieczeństwo](#bezpieczenstwo)
 - [Testy](#testy)
 - [Wersjonowanie](#wersjonowanie)
@@ -145,7 +146,7 @@ wróci, dopóki go nie zażądasz.
 | `acl`             | `SCOPE_ACL`               | `acl`, `is_workspace_superadmin`, `role_ids`.          |
 | `organization`    | `SCOPE_ORGANIZATION`      | `organization`, czyli dane rejestrowe firmy (nazwa, NIP, adres). Wymaga uprawnień w Tillio; bez nich zwraca `null`. |
 | `profile_contact` | `SCOPE_PROFILE_CONTACT`   | `profile_contact`, czyli telefon i e-mail kontaktowy.  |
-| `tillio_client`   | `SCOPE_TILLIO_CLIENT`     | Zautomatyzowane działania na koncie w imieniu użytkownika. |
+| `tillio_client`   | `SCOPE_TILLIO_CLIENT`     | Zautomatyzowane działania na koncie w imieniu użytkownika, m.in. zakładanie kluczy API v2 (`createApiKey()`). |
 | `app_storage`     | `SCOPE_APP_STORAGE`       | Storage proxy apki: dokumenty (`/api/v1/apps/storage/*`) i pliki (`/api/v1/apps/files/*`). Prywatna przestrzeń apki w danym workspace, bez dostępu do danych CRM ani innych apek. |
 | `install_app`     | `SCOPE_INSTALL_APP`       | Zgoda na instalację apki w workspace (flow onboardingowy). Token z tym scope pozwala wywołać `POST /api/v1/apps/install`. Przyznawany tylko klientowi onboardingowemu i tylko gdy user jest administratorem workspace. |
 
@@ -226,6 +227,9 @@ stronie aplikacji), zostaw pustą implementację.
 | `profile(): array`                             | Rozszerzone dane z `/api/v1/auth/user/profile`. Zawsze odpytuje serwer.                   |
 | `accessToken(): string`                        | Zwraca ważny access token (odświeża go, jeśli wygasa).                                    |
 | `refreshUser(): TillioResourceOwner`           | Wymusza ponowne pobranie danych użytkownika z serwera.                                    |
+| `createApiKey(string $name, ?string $description = null): array` | Zakłada klucz API v2 na koncie CRM zalogowanego administratora. Wymaga scope `tillio_client`. |
+| `deleteApiKey(int $keyId): void`               | Kasuje klucz API v2 w CRM, np. przy usuwaniu instancji integracji.                        |
+| `listApiKeys(): array`                         | Lista kluczy API v2 tenanta, bez samych kluczy. Do sprawdzenia, czy nazwa jest wolna.     |
 | `logout(): void`                               | Kończy sesję OAuth na serwerze (`/api/v1/auth/logout`) i czyści sesję lokalną.            |
 | `endSessionUrl(?string $redirect, ?string $state): string` | URL przeglądarkowego wylogowania OIDC dla tej aplikacji.                     |
 | `getProvider(): TillioProvider`                | Dostęp do bazowego providera `league/oauth2-client`, gdy potrzebujesz czegoś spoza tego API. |
@@ -280,6 +284,42 @@ scope nie został przyznany albo user nie ma uprawnień).
 | `getOrganization()`         | `?array`  | `organization`    |
 | `getContact()`              | `?array`  | `profile_contact` |
 | `toArray()`                 | `array`   | surowa odpowiedź  |
+
+## Aktywacja integracji bez wklejania klucza
+
+Usługa łącząca się z CRM przez API v2 potrzebuje klucza API. Zamiast prosić administratora,
+żeby wyklikał go w panelu (Ustawienia → Publiczne API) i wkleił u Ciebie, możesz założyć go
+sam — w imieniu administratora, który właśnie zalogował się przez Tillio. Uprawnienia
+sprawdza CRM, więc użytkownik bez roli administratora niczego nie założy.
+
+Wymagany scope: `tillio_client`.
+
+```php
+use League\OAuth2\Client\Provider\Exception\IdentityProviderException;
+
+try {
+    $key = $client->createApiKey('Tillio Calls ' . $tenantSlug, 'Integracja Tillio Calls');
+} catch (IdentityProviderException $e) {
+    // 403 — użytkownik nie jest administratorem CRM; pokaż ręczne wklejenie klucza.
+    // 409 — klucz o tej nazwie już istnieje; dobierz inną albo sprawdź listApiKeys().
+    throw $e;
+}
+
+// Klucz jest jawny TYLKO w tej odpowiedzi — zapisz go od razu.
+$instance->save([
+    'apiKey'       => $key['apiKey'],       // nagłówek X-Api-Key
+    'tenantDomain' => $key['tenantDomain'], // nagłówek X-Tenant-Domain
+    'tenantId'     => $key['tenantId'],     // nagłówek X-Tenant-Id
+    'keyId'        => $key['keyId'],        // potrzebne do skasowania klucza
+]);
+```
+
+Dalej wołasz API v2 normalnie, trzema nagłówkami z zapisanych wartości. Gdy użytkownik
+usuwa integrację, skasuj klucz, żeby nie zostawiać w CRM martwego dostępu:
+
+```php
+$client->deleteApiKey($instance->keyId);
+```
 
 ## Wylogowanie
 

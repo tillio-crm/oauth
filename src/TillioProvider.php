@@ -32,6 +32,12 @@ final class TillioProvider extends AbstractProvider
     public const string PATH_END_SESSION = '/auth/logout';
 
     /**
+     * Klucze API v2 zakładane na koncie CRM zalogowanego administratora (scope `tillio_client`).
+     * Uprawnienia egzekwuje sam CRM — nie-admin dostaje 403.
+     */
+    public const string PATH_TILLIO_API_KEYS = '/api/v1/tillio/api-keys';
+
+    /**
      * Scope'y wspierane przez serwer Tillio. Serwer GATE'uje dane po scope —
      * pole/sekcja pojawia się w odpowiedzi tylko gdy odpowiedni scope został przyznany.
      */
@@ -113,6 +119,17 @@ final class TillioProvider extends AbstractProvider
     }
 
     /**
+     * URL kluczy API v2. Bez `$keyId` — kolekcja (lista i tworzenie), z `$keyId` — pojedynczy
+     * klucz (kasowanie). Server-to-server, więc na `internalServer` jak profil.
+     */
+    public function getApiKeysUrl(?int $keyId = null): string
+    {
+        $url = $this->internalServer . self::PATH_TILLIO_API_KEYS;
+
+        return $keyId === null ? $url : $url . '/' . $keyId;
+    }
+
+    /**
      * URL przeglądarkowego wylogowania OIDC (`end_session`). Browser-facing,
      * więc buduje się na `server`, nie `internalServer`.
      *
@@ -139,9 +156,14 @@ final class TillioProvider extends AbstractProvider
     protected function checkResponse(ResponseInterface $response, $data): void
     {
         if ($response->getStatusCode() >= 400 || isset($data['error'])) {
-            $message = is_array($data) && isset($data['error_description'])
-                ? (string) $data['error_description']
-                : (is_array($data) && isset($data['error']) ? (string) $data['error'] : $response->getReasonPhrase());
+            $message = match (true) {
+                is_array($data) && isset($data['error_description'])   => (string) $data['error_description'],
+                is_array($data) && isset($data['error'])               => (string) $data['error'],
+                // Format błędu tras API serwera Tillio (`{"_error": {"code", "message"}}`) —
+                // bez tego 403 z proxy `tillio_client` niosłoby samo „Forbidden".
+                is_array($data) && isset($data['_error']['message'])    => (string) $data['_error']['message'],
+                default                                                 => $response->getReasonPhrase(),
+            };
 
             throw new IdentityProviderException($message, $response->getStatusCode(), $data);
         }

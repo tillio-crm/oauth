@@ -38,6 +38,15 @@ final class TillioProviderTest extends TestCase
         self::assertSame('http://localhost:8080/api/v1/auth/user/profile', $provider->getUserProfileUrl());
         self::assertSame('http://localhost:8080/api/v1/auth/revoke', $provider->getRevokeUrl());
         self::assertSame('http://localhost:8080/api/v1/auth/logout', $provider->getLogoutUrl());
+        self::assertSame('http://localhost:8080/api/v1/tillio/api-keys', $provider->getApiKeysUrl());
+    }
+
+    public function test_api_keys_url_appends_key_id(): void
+    {
+        $provider = new TillioProvider(self::BASE_OPTIONS + ['server' => 'http://localhost:8080']);
+
+        self::assertSame('http://localhost:8080/api/v1/tillio/api-keys', $provider->getApiKeysUrl());
+        self::assertSame('http://localhost:8080/api/v1/tillio/api-keys/421', $provider->getApiKeysUrl(421));
     }
 
     public function test_internal_server_overrides_backend_urls_only(): void
@@ -58,6 +67,7 @@ final class TillioProviderTest extends TestCase
         self::assertSame('http://host.docker.internal:8080/api/v1/auth/user/profile', $provider->getUserProfileUrl());
         self::assertSame('http://host.docker.internal:8080/api/v1/auth/revoke', $provider->getRevokeUrl());
         self::assertSame('http://host.docker.internal:8080/api/v1/auth/logout', $provider->getLogoutUrl());
+        self::assertSame('http://host.docker.internal:8080/api/v1/tillio/api-keys', $provider->getApiKeysUrl());
 
         // end_session jest browser-facing → zostaje na `server`.
         self::assertSame('http://localhost:8080/auth/logout', $provider->getEndSessionUrl());
