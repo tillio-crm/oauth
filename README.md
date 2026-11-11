@@ -146,15 +146,38 @@ wróci, dopóki go nie zażądasz.
 | `acl`             | `SCOPE_ACL`               | `acl`, `is_workspace_superadmin`, `role_ids`.          |
 | `organization`    | `SCOPE_ORGANIZATION`      | `organization`, czyli dane rejestrowe firmy (nazwa, NIP, adres). Wymaga uprawnień w Tillio; bez nich zwraca `null`. |
 | `profile_contact` | `SCOPE_PROFILE_CONTACT`   | `profile_contact`, czyli telefon i e-mail kontaktowy.  |
-| `tillio_client`   | `SCOPE_TILLIO_CLIENT`     | Zautomatyzowane działania na koncie w imieniu użytkownika, m.in. zakładanie kluczy API v2 (`createApiKey()`). |
+| `tillio_client`   | `SCOPE_TILLIO_CLIENT`     | Działania w CRM w imieniu użytkownika, który jest zalogowany i korzysta z aplikacji, m.in. zakładanie kluczy API v2 (`createApiKey()`). Nigdy w zadaniach w tle (patrz „Sesja CRM i `tillio_client`”). |
 | `app_storage`     | `SCOPE_APP_STORAGE`       | Storage proxy apki: dokumenty (`/api/v1/apps/storage/*`) i pliki (`/api/v1/apps/files/*`). Prywatna przestrzeń apki w danym workspace, bez dostępu do danych CRM ani innych apek. |
 | `install_app`     | `SCOPE_INSTALL_APP`       | Zgoda na instalację apki w workspace (flow onboardingowy). Token z tym scope pozwala wywołać `POST /api/v1/apps/install`. Przyznawany tylko klientowi onboardingowemu i tylko gdy user jest administratorem workspace. |
+| `apps_admin`      | `SCOPE_APPS_ADMIN`        | API techniczne admin.tillio.app (instalacje, połączenia, własne aplikacje). Przyznawany wyłącznie klientowi admin.tillio.app. |
 
 `tillio_id` wraca zawsze, jako identyfikator konta (odpowiednik `sub`).
 
-`app_storage` dotyczy tylko klientów będących apkami marketplace (klient ze slugiem)
-i działa wyłącznie w workspace'ach z aktywną instalacją apki. Token z tym scope, ale
-bez instalacji, dostanie `401 access_denied` na endpointach storage.
+`app_storage` działa w dwóch przypadkach:
+
+- **apka marketplace (klient ze slugiem):** tylko w workspace z aktywną instalacją apki; token z tym scope, ale
+  bez instalacji, dostanie `401 access_denied` na endpointach storage. Z tej samej przestrzeni korzystają zadania
+  w tle apki (token jobowy z tillio-apps);
+- **własna aplikacja workspace (klient założony w admin.tillio.app, bez sluga):** przestrzeń `wsc_{client_id}` w
+  workspace użytkownika, wyłącznie tokenem użytkownika (bez tokenu jobowego). Dane zostają po wyłączeniu klienta
+  i są trwale usuwane po karencji (domyślnie 30 dni) od usunięcia klienta.
+
+Magazyn ma kwoty na przestrzeń (liczba dokumentów, łączny rozmiar, adresy uploadu na dobę, rozmiar pliku).
+Przekroczenie daje `413` albo `429` z `Retry-After` i `_error.reason = quota_exceeded`.
+
+### Sesja CRM i `tillio_client`
+
+Token `tillio_client` działa w CRM na sesji z logowania użytkownika. Zasady (decyzja Tillio, wiążąca):
+
+1. `tillio_client` służy wyłącznie akcjom użytkownika, który jest zalogowany i aktywny w aplikacji. Zadania w tle
+   (nocne, cykliczne, kolejki) używają **wyłącznie klucza API v2** (`createApiKey()` zakłada go raz, przy użytkowniku).
+   `offline_access` odnawia tokeny Tillio, ale nie daje dostępu do CRM w tle.
+2. Sesję CRM podtrzymuje serwer Tillio sam, z aktywności użytkownika (wywołania proxy i `/api/v1/auth/user*`).
+   Aplikacja niczego nie woła w tym celu. Odświeżenie tokenu nie przedłuża sesji CRM.
+3. Gdy sesja CRM wygaśnie, proxy oddaje `401` z `error = crm_session_expired` (`IdentityProviderException` z kodem
+   401). Odeślij wtedy użytkownika do ponownego logowania: `$client->redirectToLogin($scopes, ['prompt' => 'login'])`.
+   Tokenów Tillio nie trzeba kasować. Po dłuższej przerwie Tillio samo poprosi o hasło przy wejściu do aplikacji
+   z tym scope.
 
 `install_app` obsługuje onboarding apki. Klient onboardingowy loguje usera, prosi
 o ten scope, a otrzymany token przekazuje do `POST /api/v1/apps/install`, żeby
@@ -357,6 +380,14 @@ bazową złapiesz każdy błąd.
 | `InvalidStateException`          | `state` z callbacku nie pasuje do zapisanego w sesji (CSRF).     |
 | `AuthorizationDeniedException`   | Użytkownik kliknął „Odmów" na ekranie logowania Tillio.          |
 | `NotAuthenticatedException`      | Brak tokena albo refresh token wygasł lub został odwołany.       |
+
+Odpowiedzi serwera z wywołań API (`createApiKey()`, `listApiKeys()`, `deleteApiKey()`) przychodzą jako
+`League\OAuth2\Client\Provider\Exception\IdentityProviderException` z kodem HTTP. Dwa przypadki warto obsłużyć osobno:
+
+- `401` z `error = crm_session_expired`: sesja CRM wygasła, użytkownik loguje się ponownie (`prompt=login`), tokeny
+  zostają;
+- `403` z `error = access_suspended`: dostęp wstrzymany polityką (klient, workspace albo tenant wyłączony). To nie
+  jest koniec sesji, ponowne logowanie nic nie da.
 
 Przykład łapania konkretnych przypadków:
 

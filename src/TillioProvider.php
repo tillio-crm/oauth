@@ -49,9 +49,10 @@ final class TillioProvider extends AbstractProvider
     public const string SCOPE_ACL             = 'acl';             // acl + is_workspace_superadmin + role_ids
     public const string SCOPE_ORGANIZATION    = 'organization';    // dane rejestrowe firmy (wymaga uprawnień)
     public const string SCOPE_PROFILE_CONTACT = 'profile_contact'; // telefon + e-mail kontaktowy
-    public const string SCOPE_TILLIO_CLIENT   = 'tillio_client';   // zautomatyzowane działania w imieniu usera
+    public const string SCOPE_TILLIO_CLIENT   = 'tillio_client';   // działania w CRM w imieniu usera obecnego w aplikacji, nigdy w tle
     public const string SCOPE_APP_STORAGE     = 'app_storage';     // storage proxy: dokumenty + pliki apki per workspace
     public const string SCOPE_INSTALL_APP     = 'install_app';     // instalacja apki w workspace (onboarding; wymaga superadmina)
+    public const string SCOPE_APPS_ADMIN      = 'apps_admin';      // API techniczne admin.tillio.app, tylko klient admin.tillio.app
 
     /**
      * URL do którego przekierowujemy browser użytkownika (authorize).
