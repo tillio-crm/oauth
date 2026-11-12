@@ -134,10 +134,21 @@ final class TillioProvider extends AbstractProvider
      * URL przeglądarkowego wylogowania OIDC (`end_session`). Browser-facing,
      * więc buduje się na `server`, nie `internalServer`.
      *
-     * @param array<string, string|null> $params np. client_id, post_logout_redirect_uri, state, id_token_hint
+     * Aplikację wskazuje `client_id`. `id_token_hint` jest przestarzały i pomijany: serwer Tillio
+     * nie wydaje ID tokenów, więc hintem byłby access token, a pełny adres zapisują logi żądań
+     * i historia przeglądarki. Wywołanie z samym hintem dostaje `client_id` z konfiguracji.
+     *
+     * @param array<string, string|null> $params client_id, post_logout_redirect_uri, state
      */
     public function getEndSessionUrl(array $params = []): string
     {
+        if (array_key_exists('id_token_hint', $params)) {
+            unset($params['id_token_hint']);
+            if (($params['client_id'] ?? '') === '') {
+                $params['client_id'] = $this->clientId;
+            }
+        }
+
         $query = array_filter($params, static fn(?string $value): bool => $value !== null && $value !== '');
         $url   = $this->server . self::PATH_END_SESSION;
 

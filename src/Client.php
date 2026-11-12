@@ -395,6 +395,10 @@ final class Client
      *
      * `$postLogoutRedirectUri` musi pasować originem (scheme+host+port) do URI
      * zarejestrowanych dla klienta — inaczej serwer pokaże stronę błędu.
+     *
+     * Adres niesie tylko `client_id`, nigdy tokenu: pełny URL zapisują logi żądań i historia
+     * przeglądarki. Serwer rozpoznaje użytkownika po sesji SSO Tillio w tej przeglądarce
+     * i unieważnia tokeny tej aplikacji; samej sesji SSO nie zamyka.
      */
     public function endSessionUrl(?string $postLogoutRedirectUri = null, ?string $state = null): string
     {

@@ -88,6 +88,33 @@ final class TillioProviderTest extends TestCase
         self::assertStringNotContainsString('state=', $url);
     }
 
+    public function test_end_session_url_never_carries_token_hint(): void
+    {
+        $provider = new TillioProvider(self::BASE_OPTIONS + ['server' => 'http://localhost:8080']);
+
+        $url = $provider->getEndSessionUrl([
+            'id_token_hint'            => 'eyJhbGciOiJSUzI1NiJ9.secret.token',
+            'post_logout_redirect_uri' => 'http://localhost/bye',
+        ]);
+
+        self::assertStringNotContainsString('id_token_hint', $url);
+        self::assertStringNotContainsString('secret', $url);
+        // Hint pominięty, więc aplikację wskazuje client_id z konfiguracji.
+        self::assertSame(
+            'http://localhost:8080/auth/logout?post_logout_redirect_uri=' . rawurlencode('http://localhost/bye') . '&client_id=client-123',
+            $url,
+        );
+    }
+
+    public function test_end_session_url_keeps_explicit_client_id_when_hint_dropped(): void
+    {
+        $provider = new TillioProvider(self::BASE_OPTIONS + ['server' => 'http://localhost:8080']);
+
+        $url = $provider->getEndSessionUrl(['client_id' => 'other-client', 'id_token_hint' => 'eyJ.x.y']);
+
+        self::assertSame('http://localhost:8080/auth/logout?client_id=other-client', $url);
+    }
+
     public function test_trailing_slash_in_server_is_trimmed(): void
     {
         $provider = new TillioProvider(self::BASE_OPTIONS + [

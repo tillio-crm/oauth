@@ -366,6 +366,15 @@ Uwaga: `post_logout_redirect_uri` jest walidowane po originie (scheme, host, por
 względem URI zarejestrowanych dla klienta. Niepasujący adres kończy się stroną błędu
 po stronie Tillio.
 
+Adres z `endSessionUrl()` niesie tylko `client_id` (do tego `post_logout_redirect_uri`
+i `state`), bez tokenu. Pełny URL zapisują logi żądań serwera i historia przeglądarki,
+więc token w adresie zostawałby tam ważny. Serwer rozpoznaje użytkownika po sesji SSO
+Tillio w tej przeglądarce i unieważnia tokeny tej aplikacji; gdy sesji nie ma, niczego
+nie unieważnia i tylko przekierowuje na podany adres. Tokeny i tak kasuje wcześniej
+`logout()` po stronie serwera, więc `id_token_hint` nie jest potrzebny (Tillio nie wydaje
+ID tokenów, hintem byłby access token). `TillioProvider::getEndSessionUrl()` pomija ten
+parametr, gdy go podasz, i w zamian dokłada `client_id` z konfiguracji.
+
 `logout()` nie wylogowuje użytkownika z innych aplikacji, sesja SSO Tillio zostaje
 nietknięta. To celowe: logout działa per aplikacja.
 
