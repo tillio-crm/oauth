@@ -346,6 +346,40 @@ $client->deleteApiKey($instance->keyId);
 
 ## Wylogowanie
 
+### Przycisk „Wyloguj” musi wołać `logout()` (wymóg)
+
+Wylogowanie w aplikacji to wywołanie `$client->logout()`. Samo skasowanie sesji aplikacji
+(`session_destroy()`, usunięcie ciasteczka) **nie wylogowuje użytkownika w Tillio**. Serwer
+Tillio o niczym wtedy nie wie, więc:
+
+- access token i refresh token tej osoby działają dalej, do limitu sesji jej workspace,
+- na ekranie „Wybierz konto” konto zostaje oznaczone „Zalogowany” i wchodzi do aplikacji
+  jednym kliknięciem, bez hasła, także gdy przy komputerze siedzi już ktoś inny.
+
+Wystarczy przycisk, który wysyła żądanie do Twojego backendu, a backend woła `logout()`.
+Metoda sama unieważnia tokeny tej osoby na serwerze Tillio, kasuje jej sesję tej aplikacji
+i czyści sesję lokalną:
+
+```html
+<form method="post" action="/logout">
+  <input type="hidden" name="_csrf" value="...">
+  <button type="submit">Wyloguj</button>
+</form>
+```
+
+```php
+// logout.php (POST, po sprawdzeniu tokenu CSRF)
+$client->logout();
+header('Location: ' . $client->endSessionUrl('https://twoja-app.example/wylogowano'));
+exit;
+```
+
+Nie zastępuj `logout()` własnym czyszczeniem sesji i nie wołaj go dopiero po nim: metoda
+potrzebuje tokenu z sesji, żeby wskazać serwerowi osobę. Bez SDK odpowiednikiem jest
+`POST /api/v1/auth/logout` z backendu aplikacji (uwierzytelnienie klienta i token użytkownika).
+
+### Trzy operacje serwera
+
 Serwer Tillio ma trzy różne operacje wylogowania i łatwo je pomylić:
 
 | Endpoint                  | Co robi                                                                                     | Kiedy używać |
@@ -368,10 +402,11 @@ po stronie Tillio.
 
 Adres z `endSessionUrl()` niesie tylko `client_id` (do tego `post_logout_redirect_uri`
 i `state`), bez tokenu. Pełny URL zapisują logi żądań serwera i historia przeglądarki,
-więc token w adresie zostawałby tam ważny. Serwer rozpoznaje użytkownika po sesji SSO
-Tillio w tej przeglądarce i unieważnia tokeny tej aplikacji; gdy sesji nie ma, niczego
-nie unieważnia i tylko przekierowuje na podany adres. Tokeny i tak kasuje wcześniej
-`logout()` po stronie serwera, więc `id_token_hint` nie jest potrzebny (Tillio nie wydaje
+więc token w adresie zostawałby tam ważny. Osobę wskazuje serwerowi `logout()`, wywołane
+wcześniej, więc ten adres zwykle tylko przekierowuje na podany adres. Jeśli w tej
+przeglądarce jakieś konto ma jeszcze sesję tej aplikacji, serwer wylogowuje je z niej,
+a gdy takich kont jest kilka, pokazuje ekran z pytaniem, które wylogować. Dlatego
+`endSessionUrl()` nie zastępuje `logout()`, a `id_token_hint` nie jest potrzebny (Tillio nie wydaje
 ID tokenów, hintem byłby access token). `TillioProvider::getEndSessionUrl()` pomija ten
 parametr, gdy go podasz, i w zamian dokłada `client_id` z konfiguracji.
 
@@ -420,7 +455,7 @@ try {
 - `state` (CSRF) jest generowane i weryfikowane automatycznie, przez `hash_equals`.
 - Po udanym logowaniu ID sesji jest rotowane (`session_regenerate_id(true)`), co chroni przed session fixation.
 - `refresh_token` nigdy nie opuszcza sesji ani storage'u.
-- `logout()` woła endpoint `/api/v1/auth/revoke` i dopiero potem czyści sesję.
+- `logout()` woła endpoint `/api/v1/auth/logout` i dopiero potem czyści sesję.
 - Access token jest odświeżany 60 sekund przed wygaśnięciem.
 
 Po Twojej stronie zadbaj o:
